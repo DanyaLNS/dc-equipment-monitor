@@ -11,7 +11,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
   }
   const env = loadEnv(mode, process.cwd(), 'API_');
   const api: ProxyOptions = {
-    target: env.API_PROXY_TARGET || 'http://127.0.0.1:8080',
+    target: env.API_PROXY_TARGET || 'http://127.0.0.1:8081',
     configure(proxy) {
       proxy.on('error', (_error, _request, response) => {
         if (response && 'writeHead' in response && !response.headersSent && !response.writableEnded) {
