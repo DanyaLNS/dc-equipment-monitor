@@ -53,11 +53,11 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Now().Add(8*time.Hour + 30*time.Minute),
 	})
-	csrf := "csrf-" + token[:16]
+	csrf := auth.CSRFToken(token)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{
-			"user":               map[string]any{"id": id, "login": body.Login, "role": role},
+			"user":               map[string]any{"id": strconv.FormatInt(id, 10), "login": body.Login, "role": role},
 			"csrf_token":         csrf,
 			"session_expires_at": time.Now().Add(8*time.Hour + 30*time.Minute).UTC().Format(time.RFC3339),
 		},
@@ -67,6 +67,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	uid := r.Context().Value(CtxUserID).(int64)
+	cookie, _ := r.Cookie("session")
 	login, role, active, av, err := h.Users.GetByID(r.Context(), uid)
 	if err != nil || !active {
 		WriteErr(w, r, 401, "UNAUTHENTICATED", "unauthenticated")
@@ -76,8 +77,8 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{
-			"user":               map[string]any{"id": uid, "login": login, "role": role},
-			"csrf_token":         "csrf",
+			"user":               map[string]any{"id": strconv.FormatInt(uid, 10), "login": login, "role": role},
+			"csrf_token":         auth.CSRFToken(cookie.Value),
 			"session_expires_at": time.Now().Add(8 * time.Hour).UTC().Format(time.RFC3339),
 		},
 		"meta": map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339)},

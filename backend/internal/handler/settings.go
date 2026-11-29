@@ -33,6 +33,11 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, r, 428, "PRECONDITION_REQUIRED", "if-match required")
 		return
 	}
+	ver, ok := matchVersion(r.Header.Get("If-Match"), "settings-v")
+	if !ok {
+		WriteErr(w, r, 412, "VERSION_CONFLICT", "conflict")
+		return
+	}
 	var body map[string]any
 	json.NewDecoder(r.Body).Decode(&body)
 	// validation ranges (basic)
@@ -42,7 +47,6 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, ver, _ := h.Repo.Get(r.Context())
 	err := h.Repo.Update(r.Context(), body, ver)
 	if err != nil {
 		WriteErr(w, r, 412, "VERSION_CONFLICT", "conflict")
@@ -67,13 +71,17 @@ func (h *SummaryHandler) Get(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(h.cache)
 		return
 	}
-	var racks, equip, targets int
+	var racks, equip int
 	h.Pool.QueryRow(r.Context(), `SELECT count(*) FROM rack`).Scan(&racks)
 	h.Pool.QueryRow(r.Context(), `SELECT count(*) FROM equipment`).Scan(&equip)
-	h.Pool.QueryRow(r.Context(), `SELECT count(*) FROM tcp_target`).Scan(&targets)
+	targets, err := (&repository.TargetRepo{Pool: h.Pool}).Counts(r.Context())
+	if err != nil {
+		WriteErr(w, r, 500, "INTERNAL_ERROR", "internal")
+		return
+	}
 	now := timeNow()
 	resp := map[string]any{
-		"data": map[string]any{"racks_total": racks, "equipment_total": equip, "targets": map[string]any{"total": targets, "available": 0, "unavailable": 0, "not_checked": targets, "disabled": 0, "stale": 0}},
+		"data": map[string]any{"racks_total": racks, "equipment_total": equip, "targets": targets},
 		"meta": map[string]any{"server_time": now, "computed_at": now},
 	}
 	h.cache = resp

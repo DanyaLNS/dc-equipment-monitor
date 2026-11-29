@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,7 +27,7 @@ func (r *RackRepo) Get(ctx context.Context, id int64) (map[string]any, int64, er
 	if err != nil {
 		return nil, 0, err
 	}
-	m := map[string]any{"id": id, "name": name, "location": loc, "description": desc, "version": ver, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339)}
+	m := map[string]any{"id": strconv.FormatInt(id, 10), "name": name, "location": loc, "description": desc, "version": ver, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339)}
 	return m, ver, nil
 }
 
@@ -42,7 +43,7 @@ func (r *RackRepo) List(ctx context.Context, q string, page, size int) ([]map[st
 		return nil, 0, err
 	}
 	defer rows.Close()
-	var items []map[string]any
+	items := []map[string]any{}
 	for rows.Next() {
 		var id int64
 		var name string
@@ -53,18 +54,21 @@ func (r *RackRepo) List(ctx context.Context, q string, page, size int) ([]map[st
 		if err := rows.Scan(&id, &name, &loc, &desc, &ver, &created, &updated, &ec); err != nil {
 			return nil, 0, err
 		}
-		items = append(items, map[string]any{"id": id, "name": name, "location": loc, "description": desc, "version": ver, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "equipment_count": ec})
+		items = append(items, map[string]any{"id": strconv.FormatInt(id, 10), "name": name, "location": loc, "description": desc, "version": ver, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "equipment_count": ec})
 	}
 	var total int
 	r.Pool.QueryRow(ctx, `SELECT count(*) FROM rack WHERE ($1='' OR lower(name) LIKE '%'||lower($1)||'%' OR lower(COALESCE(location,'')) LIKE '%'||lower($1)||'%')`, q).Scan(&total)
 	return items, total, nil
 }
 
-func (r *RackRepo) Update(ctx context.Context, id int64, name *string, loc, desc *string, ver int64) (int64, error) {
+func (r *RackRepo) Update(ctx context.Context, id int64, name *string, loc, desc *string, setLocation, setDescription bool, ver int64) (int64, error) {
 	// build dynamic not needed; update provided
-	_, err := r.Pool.Exec(ctx, `UPDATE rack SET name=COALESCE($1,name), location=$2, description=$3, version=version+1, updated_at=now() WHERE id=$4 AND version=$5`, name, loc, desc, id, ver)
+	ct, err := r.Pool.Exec(ctx, `UPDATE rack SET name=COALESCE($1,name), location=CASE WHEN $6 THEN $2 ELSE location END, description=CASE WHEN $7 THEN $3 ELSE description END, version=version+1, updated_at=now() WHERE id=$4 AND version=$5`, name, loc, desc, id, ver, setLocation, setDescription)
 	if err != nil {
 		return 0, err
+	}
+	if ct.RowsAffected() == 0 {
+		return 0, fmt.Errorf("VERSION_CONFLICT")
 	}
 	return ver + 1, nil
 }

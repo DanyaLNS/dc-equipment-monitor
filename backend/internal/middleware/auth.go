@@ -43,7 +43,11 @@ func (m *AuthMW) Require(next http.Handler) http.Handler {
 			handler.WriteErr(w, r, 401, "UNAUTHENTICATED", "unauthenticated")
 			return
 		}
-		_ = role
+		if r.Method != http.MethodGet && r.URL.Path != "/api/v1/auth/logout" &&
+			r.URL.Path != "/api/v1/client-events" && role != "ADMIN" {
+			handler.WriteErr(w, r, 403, "FORBIDDEN", "admin role required")
+			return
+		}
 		ctx := context.WithValue(r.Context(), handler.CtxUserID, uid)
 		ctx = context.WithValue(ctx, handler.CtxRole, role)
 		next.ServeHTTP(w, r.WithContext(ctx))

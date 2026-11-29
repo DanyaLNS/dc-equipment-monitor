@@ -2,9 +2,9 @@ package monitor
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -92,7 +92,7 @@ func (m *Monitor) Start(ctx context.Context) {
 
 func (m *Monitor) runCheck(ctx context.Context, targetID int64, addr string, port int, rev, settVer int64) {
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", addr, port), m.Timeout)
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(addr, strconv.Itoa(port)), m.Timeout)
 	status := "AVAILABLE"
 	var errCode *string
 	var errText *string
@@ -119,8 +119,8 @@ func (m *Monitor) runCheck(ctx context.Context, targetID int64, addr string, por
 	runID := newUUID()
 	m.Pool.Exec(ctx, `INSERT INTO probe_result (run_id, target_id, monitor_revision, settings_version, executor_epoch, address_snapshot, port_snapshot, status, started_at, finished_at, duration_ms, error_code, error_text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		runID, targetID, rev, settVer, m.epoch, addr, port, status, start.UTC(), finished.UTC(), dur, errCode, errText)
-	m.Pool.Exec(ctx, `INSERT INTO current_observation (target_id, monitor_revision, run_id, status, checked_at, duration_ms) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (target_id) DO UPDATE SET monitor_revision=$2, run_id=$3, status=$4, checked_at=$5, duration_ms=$6`,
-		targetID, rev, runID, status, finished.UTC(), dur)
+	m.Pool.Exec(ctx, `INSERT INTO current_observation (target_id, monitor_revision, run_id, status, checked_at, duration_ms, error_code, error_text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (target_id) DO UPDATE SET monitor_revision=$2, run_id=$3, status=$4, checked_at=$5, duration_ms=$6, error_code=$7, error_text=$8`,
+		targetID, rev, runID, status, finished.UTC(), dur, errCode, errText)
 	m.Pool.Exec(ctx, `UPDATE tcp_target SET next_due_at=$1 WHERE id=$2`, finished.Add(m.Interval), targetID)
 }
 

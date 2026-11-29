@@ -1,33 +1,31 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"net/http"
+	"net/url"
 	"strings"
+
+	"dc-equipment-monitor/backend/internal/auth"
 )
 
 func OriginCheck(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
 			return
 		}
-		origin := r.Header.Get("Origin")
-		if origin == "" {
-			// allow same-origin without Origin for some clients? spec requires Origin for changes
+		if value := r.Header.Get("Origin"); value != "" {
+			origin, err := url.Parse(value)
+			if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || !strings.EqualFold(origin.Host, r.Host) {
+				WriteErr(w, r, 403, "CSRF_FAILED", "origin mismatch")
+				return
+			}
 		}
-		host := r.Host
-		if origin != "" && origin != "null" && !strings.Contains(origin, host) {
-			// not same origin
-			w.WriteHeader(403)
-			w.Write([]byte(`{"error":{"code":"CSRF_FAILED","message":"origin mismatch","fields":{},"request_id":""},"meta":{"server_time":""}}`))
-			return
-		}
-		// CSRF token check for cookie-based
-		if c, err := r.Cookie("session"); err == nil && c != nil {
-			csrf := r.Header.Get("X-CSRF-Token")
-			if csrf == "" {
-				w.WriteHeader(403)
-				w.Write([]byte(`{"error":{"code":"CSRF_FAILED","message":"missing csrf","fields":{},"request_id":""},"meta":{"server_time":""}}`))
+		if r.URL.Path != "/api/v1/auth/login" {
+			if c, err := r.Cookie("session"); err == nil &&
+				subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(auth.CSRFToken(c.Value))) != 1 {
+				WriteErr(w, r, 403, "CSRF_FAILED", "invalid csrf token")
 				return
 			}
 		}

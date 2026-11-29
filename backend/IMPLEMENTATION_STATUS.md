@@ -9,11 +9,8 @@
 
 ## Pendiente / simplificado
 - Validación completa de campos/rangos
-- If-Match atomicidad real (parse versión header)
 - Audit logging integrado en handlers
 - Invalidación cache tras writes
-- Filtros equipment (target_state)
-- History paginación/from/to/status
 - Settings validation completa
 - Monitoring: CIDR allowlist, cancelación real, settings changes
 - Docker Compose + demo TCP service
@@ -25,5 +22,5 @@
 - go vet: OK
 - go build: OK
 - go test: sin tests
-- PostgreSQL integración: no verificada (sin instancia disponible en este entorno)
+- PostgreSQL 16 y proxy Vite: login, permisos, altas y cambios con ETag, estado de puertos, historial y configuración verificados
 - MCP postgres: no disponible como herramienta; BD verificada vía Go/pgx

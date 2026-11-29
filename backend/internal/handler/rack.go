@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,7 +50,7 @@ func (h *RackHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", "\"rack-"+strconv.FormatInt(id, 10)+"-v1\"")
 	w.WriteHeader(201)
-	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id}, "meta": map[string]any{"server_time": timeNow()}})
+	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": strconv.FormatInt(id, 10)}, "meta": map[string]any{"server_time": timeNow()}})
 }
 
 func (h *RackHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -66,9 +67,13 @@ func (h *RackHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h *RackHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	ifMatch := r.Header.Get("If-Match")
-	if ifMatch == "" {
+	if r.Header.Get("If-Match") == "" {
 		WriteErr(w, r, 428, "PRECONDITION_REQUIRED", "if-match required")
+		return
+	}
+	ver, ok := matchVersion(r.Header.Get("If-Match"), "rack-"+strconv.FormatInt(id, 10)+"-v")
+	if !ok {
+		WriteErr(w, r, 412, "VERSION_CONFLICT", "conflict")
 		return
 	}
 	var body struct {
@@ -76,16 +81,25 @@ func (h *RackHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Location    *string `json:"location"`
 		Description *string `json:"description"`
 	}
-	json.NewDecoder(r.Body).Decode(&body)
-	// parse version from if-match loosely
-	ver := int64(1)
-	_, err := h.Repo.Update(r.Context(), id, body.Name, body.Location, body.Description, ver)
+	var patch map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		WriteErr(w, r, 400, "INVALID_JSON", "invalid")
+		return
+	}
+	raw, _ := json.Marshal(patch)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		WriteErr(w, r, 400, "INVALID_JSON", "invalid")
+		return
+	}
+	_, setLocation := patch["location"]
+	_, setDescription := patch["description"]
+	_, err := h.Repo.Update(r.Context(), id, body.Name, body.Location, body.Description, setLocation, setDescription, ver)
 	if err != nil {
 		WriteErr(w, r, 412, "VERSION_CONFLICT", "conflict")
 		return
 	}
 	w.WriteHeader(200)
-	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id}, "meta": map[string]any{"server_time": timeNow()}})
+	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": strconv.FormatInt(id, 10)}, "meta": map[string]any{"server_time": timeNow()}})
 }
 
 func (h *RackHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +108,12 @@ func (h *RackHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, r, 428, "PRECONDITION_REQUIRED", "if-match required")
 		return
 	}
-	err := h.Repo.Delete(r.Context(), id, 1)
+	ver, ok := matchVersion(r.Header.Get("If-Match"), "rack-"+strconv.FormatInt(id, 10)+"-v")
+	if !ok {
+		WriteErr(w, r, 412, "VERSION_CONFLICT", "conflict")
+		return
+	}
+	err := h.Repo.Delete(r.Context(), id, ver)
 	if err != nil {
 		if err.Error() == "RACK_NOT_EMPTY" {
 			WriteErr(w, r, 409, "RACK_NOT_EMPTY", "rack not empty")
@@ -107,20 +126,24 @@ func (h *RackHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func atoi(s string, d int) int {
-	if s == "" {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 1 {
 		return d
 	}
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return d
-		}
-		n = n*10 + int(c-'0')
-	}
-	if n == 0 {
-		return d
-	}
-	return n
+	return int(n)
 }
 
 func timeNow() string { return time.Now().UTC().Format(time.RFC3339) }
+
+func matchVersion(etag, prefix string) (int64, bool) {
+	value, ok := strings.CutPrefix(etag, "\""+prefix)
+	if !ok {
+		return 0, false
+	}
+	value, ok = strings.CutSuffix(value, "\"")
+	if !ok {
+		return 0, false
+	}
+	version, err := strconv.ParseInt(value, 10, 64)
+	return version, err == nil && version > 0 && strconv.FormatInt(version, 10) == value
+}

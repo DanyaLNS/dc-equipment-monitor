@@ -2,7 +2,7 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id BIGSERIAL PRIMARY KEY,
     login TEXT NOT NULL,
     login_key TEXT NOT NULL UNIQUE,
@@ -14,7 +14,7 @@ CREATE TABLE users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE rack (
+CREATE TABLE IF NOT EXISTS rack (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
     location TEXT,
@@ -23,9 +23,9 @@ CREATE TABLE rack (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX rack_name_uq ON rack (lower(name));
+CREATE UNIQUE INDEX IF NOT EXISTS rack_name_uq ON rack (lower(name));
 
-CREATE TABLE equipment (
+CREATE TABLE IF NOT EXISTS equipment (
     id BIGSERIAL PRIMARY KEY,
     rack_id BIGINT NOT NULL REFERENCES rack(id) ON DELETE RESTRICT,
     name TEXT NOT NULL,
@@ -37,11 +37,11 @@ CREATE TABLE equipment (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX equipment_inventory_uq ON equipment (lower(inventory_number));
-CREATE INDEX equipment_rack_idx ON equipment (rack_id);
-CREATE INDEX equipment_type_idx ON equipment (type);
+CREATE UNIQUE INDEX IF NOT EXISTS equipment_inventory_uq ON equipment (lower(inventory_number));
+CREATE INDEX IF NOT EXISTS equipment_rack_idx ON equipment (rack_id);
+CREATE INDEX IF NOT EXISTS equipment_type_idx ON equipment (type);
 
-CREATE TABLE tcp_target (
+CREATE TABLE IF NOT EXISTS tcp_target (
     id BIGSERIAL PRIMARY KEY,
     equipment_id BIGINT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
     tcp_port INT NOT NULL CHECK (tcp_port BETWEEN 1 AND 65535),
@@ -54,9 +54,9 @@ CREATE TABLE tcp_target (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (equipment_id, tcp_port)
 );
-CREATE INDEX tcp_target_due_idx ON tcp_target (next_due_at);
+CREATE INDEX IF NOT EXISTS tcp_target_due_idx ON tcp_target (next_due_at);
 
-CREATE TABLE probe_result (
+CREATE TABLE IF NOT EXISTS probe_result (
     id BIGSERIAL PRIMARY KEY,
     run_id UUID NOT NULL UNIQUE,
     target_id BIGINT NOT NULL REFERENCES tcp_target(id) ON DELETE CASCADE,
@@ -76,9 +76,9 @@ CREATE TABLE probe_result (
     CHECK ((status='AVAILABLE' AND error_code IS NULL) OR (status='UNAVAILABLE' AND error_code IS NOT NULL))
 );
 
-CREATE INDEX probe_result_target_finished_idx ON probe_result (target_id, finished_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS probe_result_target_finished_idx ON probe_result (target_id, finished_at DESC, id DESC);
 
-CREATE TABLE current_observation (
+CREATE TABLE IF NOT EXISTS current_observation (
     target_id BIGINT PRIMARY KEY REFERENCES tcp_target(id) ON DELETE CASCADE,
     monitor_revision BIGINT NOT NULL,
     run_id UUID NOT NULL,
@@ -90,7 +90,7 @@ CREATE TABLE current_observation (
     error_text TEXT
 );
 
-CREATE TABLE settings (
+CREATE TABLE IF NOT EXISTS settings (
     id INT PRIMARY KEY DEFAULT 1,
     interval_seconds INT NOT NULL DEFAULT 60,
     timeout_ms INT NOT NULL DEFAULT 3000,
@@ -100,17 +100,17 @@ CREATE TABLE settings (
     version BIGINT NOT NULL DEFAULT 1,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO settings (id) VALUES (1);
+INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE runtime (
+CREATE TABLE IF NOT EXISTS runtime (
     id INT PRIMARY KEY DEFAULT 1,
     epoch BIGINT NOT NULL DEFAULT 0,
     owner_instance TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO runtime (id) VALUES (1);
+INSERT INTO runtime (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE session (
+CREATE TABLE IF NOT EXISTS session (
     token_hash TEXT PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     issued_auth_version BIGINT NOT NULL,
@@ -119,7 +119,7 @@ CREATE TABLE session (
     revoked_at TIMESTAMPTZ
 );
 
-CREATE TABLE limiter (
+CREATE TABLE IF NOT EXISTS limiter (
     kind TEXT NOT NULL,
     key_hash TEXT NOT NULL,
     attempts TIMESTAMPTZ[] NOT NULL DEFAULT '{}',
@@ -127,7 +127,7 @@ CREATE TABLE limiter (
     PRIMARY KEY (kind, key_hash)
 );
 
-CREATE TABLE audit (
+CREATE TABLE IF NOT EXISTS audit (
     id BIGSERIAL PRIMARY KEY,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     actor_kind TEXT NOT NULL CHECK (actor_kind IN ('USER','OPERATOR','ANONYMOUS')),
@@ -141,4 +141,4 @@ CREATE TABLE audit (
     request_id TEXT NOT NULL,
     details JSONB
 );
-CREATE INDEX audit_occurred_idx ON audit (occurred_at);
+CREATE INDEX IF NOT EXISTS audit_occurred_idx ON audit (occurred_at);
