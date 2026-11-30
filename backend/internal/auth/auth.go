@@ -79,3 +79,7 @@ func HashToken(token string) string {
 }
 
 func NowUTC() time.Time { return time.Now().UTC() }
+
+func CSRFToken(session string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("csrf:"+session)))
+}

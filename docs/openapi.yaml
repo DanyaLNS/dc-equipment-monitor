@@ -3,9 +3,11 @@ info:
   title: DC Equipment Monitor API
   version: 1.0.0
 servers:
-  - url: http://localhost:8080/api/v1
+  - url: http://localhost:8081/api/v1
 paths:
   /health/live:
+    servers:
+      - url: http://localhost:8081
     get:
       responses:
         "200":
@@ -17,6 +19,8 @@ paths:
                 properties:
                   status: { type: string }
   /health/ready:
+    servers:
+      - url: http://localhost:8081
     get:
       responses:
         "200": { description: Ready }
@@ -136,7 +140,7 @@ paths:
               type: object
               required: [rack_id, name, inventory_number, type, address]
               properties:
-                rack_id: { type: integer }
+                rack_id: { type: string }
                 name: { type: string, minLength: 1, maxLength: 200 }
                 inventory_number: { type: string, minLength: 1, maxLength: 100 }
                 type: { type: string, enum: [SERVER, NETWORK, STORAGE, OTHER] }
