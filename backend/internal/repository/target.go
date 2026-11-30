@@ -107,3 +107,30 @@ func (r *TargetRepo) Delete(ctx context.Context, id int64, ver int64) error {
 	}
 	return nil
 }
+func (r *TargetRepo) ListAll(ctx context.Context) ([]map[string]any, error) {
+	rows, err := r.Pool.Query(ctx, `SELECT id, equipment_id, tcp_port, label, monitoring_enabled, monitor_revision, version, next_due_at, created_at, updated_at FROM tcp_target ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []map[string]any
+	for rows.Next() {
+		var id, equip int64
+		var port int
+		var label *string
+		var mon bool
+		var rev, ver int64
+		var nextDue *time.Time
+		var created, updated time.Time
+		if err := rows.Scan(&id, &equip, &port, &label, &mon, &rev, &ver, &nextDue, &created, &updated); err != nil {
+			return nil, err
+		}
+		var nextDueStr *string
+		if nextDue != nil {
+			s := nextDue.UTC().Format(time.RFC3339)
+			nextDueStr = &s
+		}
+		items = append(items, map[string]any{"id": id, "equipment_id": equip, "tcp_port": port, "label": label, "monitoring_enabled": mon, "monitor_revision": rev, "version": ver, "next_due_at": nextDueStr, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "effective_monitoring_enabled": mon, "state": "NOT_CHECKED", "last_result": nil, "stale_at": nil})
+	}
+	return items, nil
+}

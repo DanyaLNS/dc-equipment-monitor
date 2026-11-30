@@ -20,7 +20,14 @@
 - Tests automatizados
 - Backup/restore verificado
 
+## Implementado (adicional)
+- BACK-1: endpoint POST /api/v1/simulation/start (ADMIN, CSRF, transacción, datos DEMO idempotentes)
+
 ## Verificación
+- gofmt: OK
+- go vet: OK
+- go build: OK
+- PostgreSQL real: endpoint probado (200, datos creados, doble llamada sin duplicados)
 - gofmt: OK
 - go vet: OK
 - go build: OK

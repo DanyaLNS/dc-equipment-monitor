@@ -135,10 +135,12 @@ func newRouter(pool *pgxpool.Pool) http.Handler {
 	mux.Handle("DELETE /api/v1/equipment/{id}", mw.Require(http.HandlerFunc(eh.Delete)))
 	mux.HandleFunc("GET /api/v1/equipment/{id}/view", eh.View)
 	mux.Handle("POST /api/v1/equipment/{id}/targets", mw.Require(http.HandlerFunc(th.Create)))
+	mux.HandleFunc("GET /api/v1/targets", th.List)
 	mux.HandleFunc("GET /api/v1/targets/{id}", th.Get)
 	mux.Handle("PATCH /api/v1/targets/{id}", mw.Require(http.HandlerFunc(th.Update)))
 	mux.Handle("DELETE /api/v1/targets/{id}", mw.Require(http.HandlerFunc(th.Delete)))
-	mux.HandleFunc("GET /api/v1/targets/{id}/history", th.History)
+	simh := &handler.SimulationHandler{Pool: pool}
+	mux.Handle("POST /api/v1/simulation/start", mw.Require(middleware.RequireRole("ADMIN", http.HandlerFunc(simh.Start))))
 	sh := &handler.SettingsHandler{Pool: pool, Repo: &repository.SettingsRepo{Pool: pool}}
 	sumh := &handler.SummaryHandler{Pool: pool}
 	ceh := &handler.ClientEventsHandler{}

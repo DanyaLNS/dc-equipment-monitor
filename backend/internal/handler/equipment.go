@@ -165,6 +165,16 @@ func (h *TargetHandler) Create(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id}, "meta": map[string]any{"server_time": timeNow()}})
 }
 
+func (h *TargetHandler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Repo.ListAll(r.Context())
+	if err != nil {
+		WriteErr(w, r, 500, "INTERNAL_ERROR", "internal")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"data": items, "meta": map[string]any{"server_time": timeNow(), "page": 1, "page_size": len(items), "total": len(items)}})
+}
+
 func (h *TargetHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	m, ver, err := h.Repo.Get(r.Context(), id)
