@@ -9,7 +9,8 @@ import (
 )
 
 type SimulationHandler struct {
-	Pool *pgxpool.Pool
+	Pool              *pgxpool.Pool
+	InvalidateSummary func()
 }
 
 func (h *SimulationHandler) Start(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +87,10 @@ func (h *SimulationHandler) Start(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(r.Context()); err != nil {
 		WriteErr(w, r, 500, "INTERNAL_ERROR", "internal")
 		return
+	}
+
+	if h.InvalidateSummary != nil {
+		h.InvalidateSummary()
 	}
 
 	w.Header().Set("Content-Type", "application/json")

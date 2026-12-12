@@ -63,6 +63,12 @@ type SummaryHandler struct {
 	cacheAt time.Time
 }
 
+func (h *SummaryHandler) Invalidate() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cache = nil
+}
+
 func (h *SummaryHandler) Get(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

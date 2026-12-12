@@ -150,3 +150,18 @@ func (r *TargetRepo) ListAll(ctx context.Context) ([]map[string]any, error) {
 	}
 	return items, nil
 }
+
+const targetCountsSQL = `jsonb_build_object(
+    'total', count(*),
+    'available', count(*) FILTER (WHERE state='AVAILABLE'),
+    'unavailable', count(*) FILTER (WHERE state='UNAVAILABLE'),
+    'not_checked', count(*) FILTER (WHERE state='NOT_CHECKED'),
+    'disabled', count(*) FILTER (WHERE state='DISABLED'),
+    'stale', count(*) FILTER (WHERE state='STALE')
+)`
+
+func (r *TargetRepo) Counts(ctx context.Context) (map[string]int, error) {
+	var counts map[string]int
+	err := r.Pool.QueryRow(ctx, "SELECT "+targetCountsSQL+" FROM target_status").Scan(&counts)
+	return counts, err
+}
