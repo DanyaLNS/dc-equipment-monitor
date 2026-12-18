@@ -83,3 +83,12 @@ func NowUTC() time.Time { return time.Now().UTC() }
 func CSRFToken(session string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte("csrf:"+session)))
 }
+
+// NewCSRFToken genera un token CSRF aleatorio por sesión (no determinista).
+func NewCSRFToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"time"
 
@@ -36,6 +37,19 @@ func (m *AuthMW) Require(next http.Handler) http.Handler {
 		if time.Since(lastAct) > 8*time.Hour+30*time.Minute {
 			handler.WriteErr(w, r, 401, "UNAUTHENTICATED", "unauthenticated")
 			return
+		}
+		// Renueva last_activity_at de forma throttled para que la sesión
+		// sea idle-timeout y no caduque 8h30m tras el login.
+		if time.Since(lastAct) > time.Minute {
+			_ = m.Sessions.Touch(r.Context(), c.Value)
+		}
+		// CSRF: token por sesión, guardado en BD y comparado en tiempo constante.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			stored, ok, err := m.Sessions.GetCSRFToken(r.Context(), c.Value)
+			if err != nil || !ok || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(stored)) != 1 {
+				WriteErr(w, r, 403, "CSRF_FAILED", "invalid csrf token")
+				return
+			}
 		}
 		login, role, active, curAV, err := m.Users.GetByID(r.Context(), uid)
 		_ = login

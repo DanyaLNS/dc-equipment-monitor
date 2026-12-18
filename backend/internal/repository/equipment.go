@@ -39,7 +39,7 @@ const targetCountsSQL = `
     (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.status='UNAVAILABLE') AS unavailable,
     (SELECT count(*) FROM tcp_target t LEFT JOIN current_observation c ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.status IS NULL) AS not_checked,
     (SELECT count(*) FROM tcp_target t WHERE t.monitoring_enabled = false AND t.equipment_id=e.id) AS disabled,
-    (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.checked_at < now() - interval '120 seconds') AS stale
+    (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.checked_at < now() - (SELECT make_interval(secs => stale_after_seconds) FROM settings WHERE id=1)) AS stale
 `
 
 func (r *EquipmentRepo) List(ctx context.Context, q string, rackID *int64, typ *string, mon *bool, state string, page, size int) ([]map[string]any, int, error) {
@@ -61,7 +61,7 @@ func (r *EquipmentRepo) List(ctx context.Context, q string, rackID *int64, typ *
 		case "DISABLED":
 			stateFilter = ` AND EXISTS (SELECT 1 FROM tcp_target t WHERE t.equipment_id=e.id AND t.monitoring_enabled = false)`
 		case "STALE":
-			stateFilter = ` AND EXISTS (SELECT 1 FROM current_observation c JOIN tcp_target t ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.checked_at < now() - interval '120 seconds')`
+			stateFilter = ` AND EXISTS (SELECT 1 FROM current_observation c JOIN tcp_target t ON c.target_id=t.id WHERE t.equipment_id=e.id AND c.checked_at < now() - (SELECT make_interval(secs => stale_after_seconds) FROM settings WHERE id=1))`
 		}
 	}
 
