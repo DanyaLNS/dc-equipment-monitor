@@ -13,10 +13,11 @@ import (
 )
 
 type AuthHandler struct {
-	Pool     *pgxpool.Pool
-	Users    *repository.UserRepo
-	Sessions *repository.SessionRepo
-	Limiter  *repository.LimiterRepo
+	Pool         *pgxpool.Pool
+	Users        *repository.UserRepo
+	Sessions     *repository.SessionRepo
+	Limiter      *repository.LimiterRepo
+	CookieSecure bool
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
@@ -49,11 +50,19 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   h.CookieSecure,
 		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Now().Add(8*time.Hour + 30*time.Minute),
 	})
-	csrf := auth.CSRFToken(token)
+	csrf, err := auth.NewCSRFToken()
+	if err != nil {
+		WriteErr(w, r, 500, "INTERNAL_ERROR", "internal error")
+		return
+	}
+	if err := h.Sessions.SetCSRF(r.Context(), token, csrf); err != nil {
+		WriteErr(w, r, 500, "INTERNAL_ERROR", "internal error")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{
@@ -74,11 +83,16 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = av
+	csrf, ok, err := h.Sessions.GetCSRFToken(r.Context(), cookie.Value)
+	if err != nil || !ok {
+		WriteErr(w, r, 401, "UNAUTHENTICATED", "unauthenticated")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{
 			"user":               map[string]any{"id": strconv.FormatInt(uid, 10), "login": login, "role": role},
-			"csrf_token":         auth.CSRFToken(cookie.Value),
+			"csrf_token":         csrf,
 			"session_expires_at": time.Now().Add(8 * time.Hour).UTC().Format(time.RFC3339),
 		},
 		"meta": map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339)},
@@ -90,7 +104,7 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		h.Sessions.Revoke(r.Context(), c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: "session", Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "session", Value: "", Path: "/", MaxAge: -1, Secure: h.CookieSecure})
 	w.WriteHeader(204)
 }
 

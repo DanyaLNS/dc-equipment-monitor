@@ -40,8 +40,7 @@ func (r *TargetRepo) Get(ctx context.Context, id int64) (map[string]any, int64, 
 	return m, ver, nil
 }
 
-func (r *TargetRepo) ListByEquipment(ctx context.Context, equipID int64) ([]map[string]any, error) {
-	rows, err := r.Pool.Query(ctx, `
+const targetSelect = `
         SELECT t.id, t.equipment_id, t.tcp_port, t.label, t.monitoring_enabled, t.monitor_revision, t.version, t.next_due_at, t.created_at, t.updated_at,
             (e.monitoring_enabled AND t.monitoring_enabled) AS effective_monitoring_enabled,
             CASE
@@ -60,9 +59,10 @@ func (r *TargetRepo) ListByEquipment(ctx context.Context, equipID int64) ([]map[
         JOIN equipment e ON e.id = t.equipment_id
         JOIN settings s ON s.id = 1
         LEFT JOIN current_observation c ON c.target_id = t.id AND c.monitor_revision = t.monitor_revision
-        WHERE t.equipment_id = $1
-        ORDER BY t.tcp_port ASC, t.id ASC
-    `, equipID)
+`
+
+func (r *TargetRepo) listTargets(ctx context.Context, where string, args ...any) ([]map[string]any, error) {
+	rows, err := r.Pool.Query(ctx, targetSelect+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (r *TargetRepo) ListByEquipment(ctx context.Context, equipID int64) ([]map[
 		var state string
 		var lastResult map[string]any
 		var created, updated time.Time
-		if err := rows.Scan(&id, &equip, &port, &label, &mon, &rev, &ver, &nextDue, &created, &updated, &effective, &state, &staleAt, &lastResult); err != nil {
+		if err := rows.Scan(&id, &equip, &port, &label, &mon, &rev, &ver, &nextDue, &created, &updated, &effective, &state, &lastResult, &staleAt); err != nil {
 			return nil, err
 		}
 		var nextDueStr *string
@@ -87,9 +87,18 @@ func (r *TargetRepo) ListByEquipment(ctx context.Context, equipID int64) ([]map[
 			s := nextDue.UTC().Format(time.RFC3339)
 			nextDueStr = &s
 		}
-		items = append(items, map[string]any{"id": strconv.FormatInt(id, 10), "equipment_id": strconv.FormatInt(equip, 10), "tcp_port": port, "label": label, "monitoring_enabled": mon, "monitor_revision": rev, "version": ver, "next_due_at": nextDueStr, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "effective_monitoring_enabled": effective, "state": state, "last_result": lastResult, "stale_at": staleAt})
+		var staleAtStr *string
+		if staleAt != nil {
+			s := staleAt.UTC().Format(time.RFC3339)
+			staleAtStr = &s
+		}
+		items = append(items, map[string]any{"id": strconv.FormatInt(id, 10), "equipment_id": strconv.FormatInt(equip, 10), "tcp_port": port, "label": label, "monitoring_enabled": mon, "monitor_revision": rev, "version": ver, "next_due_at": nextDueStr, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "effective_monitoring_enabled": effective, "state": state, "last_result": lastResult, "stale_at": staleAtStr})
 	}
 	return items, rows.Err()
+}
+
+func (r *TargetRepo) ListByEquipment(ctx context.Context, equipID int64) ([]map[string]any, error) {
+	return r.listTargets(ctx, " WHERE t.equipment_id=$1 ORDER BY t.tcp_port ASC, t.id ASC", equipID)
 }
 
 func (r *TargetRepo) Update(ctx context.Context, id int64, port *int, label *string, mon *bool, setLabel bool, ver int64) error {
@@ -145,31 +154,7 @@ func (r *TargetRepo) Delete(ctx context.Context, id int64, ver int64) error {
 	return nil
 }
 func (r *TargetRepo) ListAll(ctx context.Context) ([]map[string]any, error) {
-	rows, err := r.Pool.Query(ctx, `SELECT id, equipment_id, tcp_port, label, monitoring_enabled, monitor_revision, version, next_due_at, created_at, updated_at FROM tcp_target ORDER BY id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []map[string]any
-	for rows.Next() {
-		var id, equip int64
-		var port int
-		var label *string
-		var mon bool
-		var rev, ver int64
-		var nextDue *time.Time
-		var created, updated time.Time
-		if err := rows.Scan(&id, &equip, &port, &label, &mon, &rev, &ver, &nextDue, &created, &updated); err != nil {
-			return nil, err
-		}
-		var nextDueStr *string
-		if nextDue != nil {
-			s := nextDue.UTC().Format(time.RFC3339)
-			nextDueStr = &s
-		}
-		items = append(items, map[string]any{"id": id, "equipment_id": equip, "tcp_port": port, "label": label, "monitoring_enabled": mon, "monitor_revision": rev, "version": ver, "next_due_at": nextDueStr, "created_at": created.UTC().Format(time.RFC3339), "updated_at": updated.UTC().Format(time.RFC3339), "effective_monitoring_enabled": mon, "state": "NOT_CHECKED", "last_result": nil, "stale_at": nil})
-	}
-	return items, nil
+	return r.listTargets(ctx, " ORDER BY t.id ASC")
 }
 
 func (r *TargetRepo) Counts(ctx context.Context) (map[string]any, error) {
@@ -181,7 +166,7 @@ func (r *TargetRepo) Counts(ctx context.Context) (map[string]any, error) {
             (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE c.status='UNAVAILABLE'),
             (SELECT count(*) FROM tcp_target t LEFT JOIN current_observation c ON c.target_id=t.id WHERE c.status IS NULL),
             (SELECT count(*) FROM tcp_target t WHERE t.monitoring_enabled = false),
-            (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE c.checked_at < now() - interval '120 seconds')
+            (SELECT count(*) FROM tcp_target t JOIN current_observation c ON c.target_id=t.id WHERE c.checked_at < now() - (SELECT make_interval(secs => stale_after_seconds) FROM settings WHERE id=1))
     `).Scan(&total, &avail, &unavail, &notChecked, &disabled, &stale)
 	if err != nil {
 		return nil, err

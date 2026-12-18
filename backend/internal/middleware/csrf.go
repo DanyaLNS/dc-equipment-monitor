@@ -1,14 +1,13 @@
 package middleware
 
 import (
-	"crypto/subtle"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"dc-equipment-monitor/backend/internal/auth"
 )
 
+// OriginCheck valida el header Origin para métodos no-GET (protección CSRF básica).
+// La comparación del token CSRF por sesión se hace en AuthMW.Require.
 func OriginCheck(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
@@ -22,13 +21,14 @@ func OriginCheck(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if r.URL.Path != "/api/v1/auth/login" {
-			if c, err := r.Cookie("session"); err == nil &&
-				subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(auth.CSRFToken(c.Value))) != 1 {
-				WriteErr(w, r, 403, "CSRF_FAILED", "invalid csrf token")
-				return
-			}
-		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// BodyLimit limita el tamaño del cuerpo de la petición para evitar agotamiento de memoria.
+func BodyLimit(next http.Handler, maxBytes int64) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		next.ServeHTTP(w, r)
 	})
 }

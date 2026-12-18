@@ -49,3 +49,20 @@ func (r *SessionRepo) RevokeAllForUser(ctx context.Context, userID int64) error 
 	_, err := r.Pool.Exec(ctx, `UPDATE session SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, userID)
 	return err
 }
+
+func (r *SessionRepo) SetCSRF(ctx context.Context, token, csrf string) error {
+	_, err := r.Pool.Exec(ctx, `UPDATE session SET csrf_token=$1 WHERE token_hash=$2`, csrf, auth.HashToken(token))
+	return err
+}
+
+func (r *SessionRepo) GetCSRFToken(ctx context.Context, token string) (string, bool, error) {
+	var csrf *string
+	err := r.Pool.QueryRow(ctx, `SELECT csrf_token FROM session WHERE token_hash=$1 AND revoked_at IS NULL`, auth.HashToken(token)).Scan(&csrf)
+	if err != nil {
+		return "", false, err
+	}
+	if csrf == nil {
+		return "", false, nil
+	}
+	return *csrf, true, nil
+}

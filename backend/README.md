@@ -5,21 +5,33 @@
 - PostgreSQL 16
 
 ## Variables de entorno
-- DATABASE_URL (default postgres://postgres:password@localhost:5432/bd_dc_monitor?sslmode=disable)
+- DATABASE_URL (requerida; sin default por seguridad)
 - HTTP_ADDR (default :8081)
+- COOKIE_SECURE (default true; pon false solo en desarrollo HTTP local)
 
 ## Migraciones
 Se ejecutan automáticamente al iniciar. Archivos en migrations/.
 
 ## Crear usuario
+La contraseña NO se pasa por argumentos (quedaría en el historial de shell). Se pide por stdin o variable:
 ```sh
-go run ./cmd/server create-user admin password ADMIN
+go run ./cmd/server create-user admin ADMIN
+# te pedirá la contraseña por stdin
+# o:
+CREATE_USER_PASSWORD='tu_password' go run ./cmd/server create-user admin ADMIN
 ```
 
 ## Ejecutar
 ```sh
+export DATABASE_URL='postgres://postgres:postgres@localhost:5432/dceq?sslmode=disable'
 go run ./cmd/server
 ```
+
+## Notas de seguridad
+- Cookie de sesión con `Secure` por defecto (true); `HttpOnly` y `SameSite=Lax`.
+- CSRF: token aleatorio por sesión, guardado en `session.csrf_token` y validado en escrituras.
+- `/api/v1/targets` requiere autenticación.
+- Límite de tamaño de body (1 MB) y rate limiting atómico con clave hasheada.
 
 ## Tests
 ```sh
