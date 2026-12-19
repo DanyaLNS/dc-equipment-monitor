@@ -196,15 +196,15 @@ func newRouter(pool *pgxpool.Pool, cookieSecure bool) http.Handler {
 	mux.Handle("DELETE /api/v1/equipment/{id}", mw.Require(http.HandlerFunc(eh.Delete)))
 	mux.Handle("GET /api/v1/equipment/{id}/view", mw.Require(http.HandlerFunc(eh.View)))
 	mux.Handle("POST /api/v1/equipment/{id}/targets", mw.Require(http.HandlerFunc(th.Create)))
-	// Endpoints de targets ahora requieren autenticación.
 	mux.Handle("GET /api/v1/targets", mw.Require(http.HandlerFunc(th.List)))
 	mux.Handle("GET /api/v1/targets/{id}", mw.Require(http.HandlerFunc(th.Get)))
+	mux.Handle("GET /api/v1/targets/{id}/history", mw.Require(http.HandlerFunc(th.History)))
 	mux.Handle("PATCH /api/v1/targets/{id}", mw.Require(http.HandlerFunc(th.Update)))
 	mux.Handle("DELETE /api/v1/targets/{id}", mw.Require(http.HandlerFunc(th.Delete)))
-	simh := &handler.SimulationHandler{Pool: pool}
+	sumh := &handler.SummaryHandler{Pool: pool}
+	simh := &handler.SimulationHandler{Pool: pool, InvalidateSummary: sumh.Invalidate}
 	mux.Handle("POST /api/v1/simulation/start", mw.Require(middleware.RequireRole("ADMIN", http.HandlerFunc(simh.Start))))
 	sh := &handler.SettingsHandler{Pool: pool, Repo: &repository.SettingsRepo{Pool: pool}}
-	sumh := &handler.SummaryHandler{Pool: pool}
 	ceh := &handler.ClientEventsHandler{}
 	mux.Handle("GET /api/v1/summary", mw.Require(http.HandlerFunc(sumh.Get)))
 	mux.Handle("GET /api/v1/settings", mw.Require(http.HandlerFunc(sh.Get)))

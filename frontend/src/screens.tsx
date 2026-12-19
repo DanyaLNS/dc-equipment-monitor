@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Descriptions, Form, Input, Select, Space, Statistic, Switch } from 'antd';
+import { Alert, Button, Card, Descriptions, Form, Input, Popconfirm, Select, Space, Statistic, Switch } from 'antd';
 import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { currentState, query, type Api, type ApiError, type Equipment, type EquipmentRow, type EquipmentView, type List, type Probe,
@@ -7,6 +7,8 @@ import { settingsGroups, type Edit, type useRacks } from './editor';
 import { usePoll } from './poll';
 import { ru, time } from './ru';
 import { Counter, Grid, Read, Status, errorText } from './ui';
+
+declare const __DEMO__: boolean;
 
 type Filters = Record<string, string | undefined>;
 type Filter = { key: string; label: string; options?: { value: string; label: string }[]; date?: boolean };
@@ -67,10 +69,34 @@ function Monitoring({ value, change }: { value: boolean; change?: () => void }) 
   </Space>;
 }
 
-export function SummaryScreen({ api, revision }: Common) {
-  const result = usePoll<Summary>(api, '/summary', revision);
+export function SummaryScreen({ api, revision, admin }: Common) {
+  const [simulationRevision, refreshSimulation] = useState(0);
+  const [simulationError, setSimulationError] = useState<ApiError>();
+  const [starting, setStarting] = useState(false);
+  const result = usePoll<Summary>(api, '/summary', revision + simulationRevision);
+
+  async function startSimulation() {
+    setStarting(true);
+    setSimulationError(undefined);
+    try {
+      await api.request('/simulation/start', { method: 'POST' });
+      refreshSimulation(value => value + 1);
+    } catch (error) {
+      setSimulationError(error as ApiError);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   return <>
-    <Heading title={ru.summary} />
+    <Heading title={ru.summary}>{admin && !__DEMO__ &&
+      <Popconfirm title={ru.startSimulation} description={ru.confirmSimulation} onConfirm={startSimulation}>
+        <Button loading={starting}>{ru.startSimulation}</Button>
+      </Popconfirm>}
+    </Heading>
+    {simulationError && <Alert type="error" showIcon message={errorText(simulationError)} />}
+    {!simulationError && simulationRevision > 0 && !starting &&
+      <Alert type="success" showIcon message={ru.simulationStarted} />}
     <Read result={result}>{({ data }) => <>
       <div className="metrics">
         <Card><Statistic className="metric-value" title={ru.racks} value={data.racks_total} /></Card>
